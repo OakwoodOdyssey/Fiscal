@@ -50,7 +50,7 @@ A jQuery plugin to enhance image maps.
     };
 
     $.mapster = {
-        version: "1.2.5b33",
+        version: "1.2.5b34",
         render_defaults: {
             fade: false,
             fadeDuration: 150,
@@ -83,6 +83,7 @@ A jQuery plugin to enhance image maps.
             onClick: null,
             onMouseover: null,
             onMouseout: null,
+            mouseoutDelay: 0,
             onStateChange: null,
             boundList: null,
             onConfigured: null,
@@ -516,7 +517,7 @@ A jQuery plugin to enhance image maps.
                     if (key === false) {
                         this.ensureNoHighlight();
                     } else {
-                        var id = this._highlightId;
+                        var id = this.highlightId;
                         return id >= 0 ? this.data[id].key : null;
                     }
                 },
@@ -1204,10 +1205,39 @@ A jQuery plugin to enhance image maps.
     var p, m = $.mapster, u = m.utils;
     m.MapData = function (image, options) {
         var me = this;
-        this.index = -1;                 // index of this in map_cache - so we have an ID to use for wraper div
+        
+        function queueMouseEvent(delay,area,callback) {
+            //var eventId = "id"+area.areaId;
+            function cbFinal(areaId) {
+                if (me.currentAreaId!==areaId && me.highlightId>=0) {
+                    callback();
+                }
+            }
+            if (me.activeAreaEvent) {
+                    window.clearTimeout(me.activeAreaEvent);
+            }
+            if (delay<0) {
+                return;
+            }
 
+            if (area.owner.resizing || delay) {
+                me.activeAreaEvent = window.setTimeout((function() {
+                            return function(area) {
+                            queueMouseEvent(0,area,callback);
+                        };
+                    }(area)),
+                    delay || 100);
+            } else {
+                 cbFinal(area.areaId);
+            }
+        }
+        
+        this.index = -1;                 // index of this in map_cache - so we have an ID to use for wraper div
+        this.currentAreaId=-1;
+        //this.legacyAreaId=-1;            // area ID that was previously active, but still retains effects.
         this.image = image;              // (Image)  main map image
         this.options = options;          // {}       options passed buy user
+        this.activeAreaEvent=null;
         this.area_options = u.updateProps({}, // default options for any MapArea
             m.area_defaults,
             options);
@@ -1228,18 +1258,24 @@ A jQuery plugin to enhance image maps.
                 ar=arData.length ? arData[0] : null,
                 opts;
 
-            if (ar && !ar.owner.resizing) {
+            // mouseover events are ignored entirely while resizing, though we do care about mouseout events
+            // and must queue the action to keep things clean.
 
-                opts = ar.effectiveOptions();
+            if (!ar || ar.isNotRendered() || ar.owner.resizing) {
+                return;
+            }
 
-                me.inArea = true;
-                if (!$.mapster.hasCanvas) {
-                    this.blur();
-                }
-                if (me.currentAreaId === ar.areaId) {
-                    return;
-                }
-                me.clearEffects(true);
+            opts = ar.effectiveOptions();
+
+            me.inArea = true;
+            if (!$.mapster.hasCanvas) {
+                this.blur();
+            }
+            if (me.currentAreaId === ar.areaId) {
+                return;
+            }
+            if (me.highlightId !== ar.areaId) {
+                me.clearEffects();
 
                 ar.highlight(!opts.highlight);
 
@@ -1250,27 +1286,41 @@ A jQuery plugin to enhance image maps.
                         }
                     });
                 }
-                me.currentAreaId = ar.areaId;
-
-
-                if ($.isFunction(me.options.onMouseover)) {
-                    me.options.onMouseover.call(this,
-                    {
-                        e: e,
-                        options: opts,
-                        key: ar.key,
-                        selected: ar.isSelected()
-                    });
-                }
             }
+            me.currentAreaId = ar.areaId;
+
+            if ($.isFunction(me.options.onMouseover)) {
+                me.options.onMouseover.call(this,
+                {
+                    e: e,
+                    options: opts,
+                    key: ar.key,
+                    selected: ar.isSelected()
+                });
+            }
+        
         };
+
         this.mouseout = function (e) {
-            var key,
-                    ar = me.getDataForArea(this),
+            var key, newArea,ar = me.getDataForArea(this),
                     opts = me.options;
-            if (ar && !ar.owner.resizing) {
-                me.inArea = false;
-                me.clearEffects(false);
+
+            
+            if (me.currentAreaId<0 || !ar) {
+                return;
+            }
+
+            newArea=me.getDataForArea(e.relatedTarget);
+            if (newArea === ar) {
+                return;
+            }
+            //me.legacyAreaId = me.currentAreaId;
+            
+            me.currentAreaId = -1;
+            ar.area=null;
+            
+            queueMouseEvent(opts.mouseoutDelay,ar,function() {
+                me.clearEffects();
 
                 if ($.isFunction(opts.onMouseout)) {
                     opts.onMouseout.call(this,
@@ -1281,16 +1331,14 @@ A jQuery plugin to enhance image maps.
                         selected: ar.isSelected()
                     });
                 }
-            }
+            });
+            
         };
-
+        
         this.clearEffects = function (force) {
             var opts = me.options;
-
-            if ((me.currentAreaId < 0 || force !== true) && me.inArea) {
-                return;
-            }
-
+            
+            //me.legacyAreaId=-1;
             me.ensureNoHighlight();
 
             if (opts.toolTipClose && $.inArray('area-mouseout', opts.toolTipClose) >= 0 && this.activeToolTip) {
@@ -1302,7 +1350,6 @@ A jQuery plugin to enhance image maps.
                     me.cancelClear=false;
                 },50);
             }
-            me.currentAreaId = -1;
         };
         this.click = function (e) {
             var selected, list, list_target, newSelectionState, canChangeState,
@@ -1358,6 +1405,7 @@ A jQuery plugin to enhance image maps.
                     });
                 }
             }
+
             clickArea(ar);
 
         };
@@ -1385,7 +1433,7 @@ A jQuery plugin to enhance image maps.
 
         // private members
         this._xref = {};               // (int)      xref of mapKeys to data[]
-        this._highlightId = -1;        // (int)      the currently highlighted element.
+        this.highlightId = -1;        // (int)      the currently highlighted element.
         this.currentAreaId = -1;
         this._tooltip_events = [];     // {}         info on events we bound to a tooltip container, so we can properly unbind them
         this.scaleInfo = null;         // {}         info about the image size, scaling, defaults
@@ -1526,34 +1574,30 @@ A jQuery plugin to enhance image maps.
         return result;
     };
     // Locate MapArea data from an HTML area
-    p.getAllDataForArea = function (area) {
-        var i,ar, result=[],
+    p.getAllDataForArea = function (area,atMost) {
+        var i,ar, result,
             me=this,
             key = $(area).attr(this.options.mapKey);
 
         if (key) {
+            result=[];
             key = u.split(key);
-        }
-        for (i=0;i<key.length;i++) {
-            ar = me.data[me._idFromKey(key[i])];
-            // set the actual area moused over/selected
-            // TODO: this is a brittle model for capturing which specific area - if this method was not used,
-            // ar.area could have old data. fix this.
-            result.push(ar);
-        }
 
+            for (i=0;i<(atMost || key.length);i++) {
+                ar = me.data[me._idFromKey(key[i])];
+                ar.area=area.length ? area[0]:area;
+                // set the actual area moused over/selected
+                // TODO: this is a brittle model for capturing which specific area - if this method was not used,
+                // ar.area could have old data. fix this.
+                result.push(ar);
+            }
+        }
 
         return result;
     };
     p.getDataForArea = function(area) {
-        var data = this.getAllDataForArea(area);
-        if (data.length) {
-            data[0].area = area.length?area[0]:area;
-            return data[0];
-        } else {
-            data.area = null;
-            return null;
-        }
+        var ar=this.getAllDataForArea(area,1); 
+        return ar ? ar[0] || null : null;
     };
     p.getDataForKey = function (key) {
         return this.data[this._idFromKey(key)];
@@ -1570,15 +1614,15 @@ A jQuery plugin to enhance image maps.
     // remove highlight if present, raise event
     p.ensureNoHighlight = function () {
         var ar;
-        if (this._highlightId >= 0) {
+        if (this.highlightId >= 0) {
             this.graphics.clearHighlight();
-            ar = this.data[this._highlightId];
+            ar = this.data[this.highlightId];
             ar.changeState('highlight', false);
-            this._highlightId = -1;
+            this.setHighlightId(-1);
         }
     };
-    p.setHighlightID = function (id) {
-        this._highlightId = id;
+    p.setHighlightId = function(id) {
+        this.highlightId = id;
     };
     p.clearSelections = function () {
         this.graphics.removeSelections();
@@ -1900,6 +1944,7 @@ A jQuery plugin to enhance image maps.
         //this._effectiveOptions = null;
     };
     p = m.AreaData.prototype;
+
     p.areas = function() {
         var i,result=[];
         for (i=0;i<this.areasXref.length;i++) {
@@ -1942,6 +1987,13 @@ A jQuery plugin to enhance image maps.
         return u.isBool(this.effectiveOptions().staticState) ? false :
                     (u.isBool(this.owner.options.staticState) ? false : this.effectiveOptions().isDeselectable);
     };
+    p.isNotRendered = function() {
+        var area = $(this.area);
+        return area.attr('nohref') || 
+            !area.attr('href') || 
+            this.effectiveOptions().isMask;
+            
+    };
     //    p.setTemporaryOption = function (options) {
     //        this.tempOptions = options;
     //    };
@@ -1971,11 +2023,11 @@ A jQuery plugin to enhance image maps.
     p.changeState = function (state_type, state) {
         if ($.isFunction(this.owner.options.onStateChange)) {
             this.owner.options.onStateChange.call(this.owner.image,
-                    {
-                        key: this.key,
-                        state: state_type,
-                        selected: state
-                    });
+                {
+                    key: this.key,
+                    state: state_type,
+                    selected: state
+                });
         }
     };
     // highlight this area, no render causes it to happen internally only
@@ -1984,7 +2036,7 @@ A jQuery plugin to enhance image maps.
         if (!noRender) {
             o.graphics.addShapeGroup(this, "highlight");
         }
-        o.setHighlightID(this.areaId);
+        o.setHighlightId(this.areaId);
         this.changeState('highlight', true);
     };
     // select this area. if "callEvent" is true then the state change event will be called. (This method can be used
@@ -2209,7 +2261,7 @@ A jQuery plugin to enhance image maps.
         if (me.scaleInfo.width === width && me.scaleInfo.height === height) {
             return;
         }
-        highlightId = me._highlightId;
+        highlightId = me.highlightId;
 
         function sizeCanvas(canvas, w, h) {
             if ($.mapster.hasCanvas) {
