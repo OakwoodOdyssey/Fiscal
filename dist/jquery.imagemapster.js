@@ -50,7 +50,7 @@ A jQuery plugin to enhance image maps.
     };
 
     $.mapster = {
-        version: "1.2.4.041",
+        version: "1.2.4.042",
         render_defaults: {
             isSelectable: true,
             isDeselectable: true,
@@ -151,13 +151,14 @@ A jQuery plugin to enhance image maps.
             },
             asArray: function (obj) {
                 return obj.constructor === Array ?
-                    obj : this.split(obj, ',');
+                    obj : this.split(obj);
             },
             // clean split: no padding or empty elements
-            split: function (text) {
-                var i, arr = text.split(',');
+            split: function (text,cb) {
+                var i,el, arr = text.split(',');
                 for (i = arr.length - 1; i >= 0; i--) {
-                    arr[i] = $.trim(arr[i]);
+                    el = $.trim(arr[i]);
+                    arr[i] = cb ? cb(el):el;
                     if (!arr[i]) {
                         arr = arr.splice(i, 1);
                     }
@@ -285,7 +286,7 @@ A jQuery plugin to enhance image maps.
             if (!opts.boundList) {
                 return null;
             }
-            var index, key, result = $(), list = key_list.split(',');
+            var index, key, result = $(), list = $.mapster.utils.split(key_list);
             opts.boundList.each(function (i,e) {
                 for (index = 0; index < list.length; index++) {
                     key = list[index];
@@ -968,7 +969,7 @@ A jQuery plugin to enhance image maps.
 
             p.renderShape = function (context, mapArea, offset) {
                 var i,
-                    c = mapArea.coords(null, offset);
+                    c = mapArea.coords(null,offset);
 
                 switch (mapArea.shape) {
                     case 'rect':
@@ -1724,163 +1725,163 @@ A jQuery plugin to enhance image maps.
         sel = ($.browser.msie && $.browser.version <= 7) ? 'area' :
                     (default_group ? 'area[coords]' : 'area[' + opts.mapKey + ']');
         areas = $(me.map).find(sel);
+        
+        // me.images[1] is the copy of the original image. It should be loaded & at its native size now.
 
-        u.scaleMap(me.image, opts.scaleMap, function (scaleInfo) {
-            scale = me.scaleInfo = scaleInfo;
-            for (i = areas.length - 1; i >= 0; i--) {
-                area_id = 0;
-                area = areas[i];
-                $area = $(area);
+        me.scaleInfo = scale = u.scaleMap(img,me.images[1], opts.scaleMap);
+        for (i = areas.length - 1; i >= 0; i--) {
+            area_id = 0;
+            area = areas[i];
+            $area = $(area);
 
-                // skip areas with no coords - selector broken for older ie
-                if (!area.coords) {
-                    continue;
+            // skip areas with no coords - selector broken for older ie
+            if (!area.coords) {
+                continue;
+            }
+
+            curKey = default_group ? '' : area.getAttribute(opts.mapKey);
+
+            // conditions for which the area will be bound to mouse events
+            // only bind to areas that don't have nohref. ie 6&7 cannot detect the presence of nohref, so we have to also not bind if href is missing.
+
+            mapArea = new m.MapArea(me, area,
+                default_group || !curKey ? '' : curKey);
+            keys = mapArea.keys; // converted to an array by mapArea
+
+            me.mapAreas.push(mapArea);
+            mapAreaId=me.mapAreas.length-1;
+
+            // Iterate through each mapKey assigned to this area
+            for (j = keys.length - 1; j >= 0; j--) {
+                key = keys[j];
+
+                if (opts.mapValue) {
+                    group_value = $area.attr(opts.mapValue);
                 }
-
-                curKey = default_group ? '' : area.getAttribute(opts.mapKey);
-
-                // conditions for which the area will be bound to mouse events
-                // only bind to areas that don't have nohref. ie 6&7 cannot detect the presence of nohref, so we have to also not bind if href is missing.
-
-                mapArea = new m.MapArea(me, area,
-                    default_group || !curKey ? '' : curKey);
-                keys = mapArea.keys; // converted to an array by mapArea
-
-                me.mapAreas.push(mapArea);
-                mapAreaId=me.mapAreas.length-1;
-
-                // Iterate through each mapKey assigned to this area
-                for (j = keys.length - 1; j >= 0; j--) {
-                    key = keys[j];
-
-                    if (opts.mapValue) {
-                        group_value = $area.attr(opts.mapValue);
-                    }
-                    if (default_group) {
-                        // set an attribute so we can refer to the area by index from the DOM object if no key
-                        area_id = addAreaData(me.data.length, group_value);
-                        dataItem = me.data[area_id];
-                        dataItem.key = key = area_id.toString();
-                    }
-                    else {
-                        area_id = me._xref[key];
-                        if (area_id >= 0) {
-                            dataItem = me.data[area_id];
-                            if (group_value && !me.data[area_id].value) {
-                                dataItem.value = group_value;
-                            }
-                        }
-                        else {
-                            area_id = addAreaData(key, group_value);
-                            dataItem = me.data[area_id];
-                        }
-                    }
-                    mapArea.areaDataXref.push(area_id);
-                    dataItem.areasXref.push(mapAreaId);
-                }
-
-                if (!mapArea.nohref) {
-                    $area.bind('mouseover.mapster', me.mouseover)
-                                .bind('mouseout.mapster', me.mouseout)
-                                .bind('click.mapster', me.click)
-                                .bind('mousedown.mapster', me.mousedown);
-                }
-                // Create a key if none was assigned by the user
-
                 if (default_group) {
-                    $area.attr('data-mapster-key', key);
-                    mapArea.keys=[key];
+                    // set an attribute so we can refer to the area by index from the DOM object if no key
+                    area_id = addAreaData(me.data.length, group_value);
+                    dataItem = me.data[area_id];
+                    dataItem.key = key = area_id.toString();
                 }
-            }
-
-            // now that we have processed all the areas, set css for wrapper, scale map if needed
-
-            css = {
-                display: 'block',
-                position: 'relative',
-                padding: 0,
-                width: scale.width,
-                height: scale.height
-            };
-            if (opts.wrapCss) {
-                $.extend(css, opts.wrapCss);
-
-            }
-            // if we were rebinding with an existing wrapper, the image will aready be in it
-            if (img.parent()[0] !== me.wrapper[0]) {
-
-                img.before(me.wrapper);
-            }
-
-            wrap.css(css);
-
-            // move all generated images into the wrapper for easy removal later
-
-            for (i = 1; i < me.images.length; i++) {
-                wrap.append(me.images[i]);
-            }
-            // seems that some browsers want to show stuff while being added to the DOM
-            $(me.images.slice(1)).hide();
-
-            img.css(m.canvas_style);
-            me.images[1].style.cssText = me.image.style.cssText;
-
-            wrap.append(me.images[1])
-                        .append(base_canvas)
-                        .append(overlay_canvas)
-                        .append(img);
-
-
-
-            // images[0] is the original image with map, images[1] is the copy/background that is visible
-
-            u.setOpacity(me.image, 0);
-            u.setOpacity(me.images[1],1);
-
-            me.setAreaOptions(opts.areas);
-
-            if (opts.isSelectable && opts.onGetList) {
-                sorted_list = me.data.slice(0);
-                if (opts.sortList) {
-                    if (opts.sortList === "desc") {
-                        sort_func = function (a, b) {
-                            return a === b ? 0 : (a > b ? -1 : 1);
-                        };
+                else {
+                    area_id = me._xref[key];
+                    if (area_id >= 0) {
+                        dataItem = me.data[area_id];
+                        if (group_value && !me.data[area_id].value) {
+                            dataItem.value = group_value;
+                        }
                     }
                     else {
-                        sort_func = function (a, b) {
-                            return a === b ? 0 : (a < b ? -1 : 1);
-                        };
+                        area_id = addAreaData(key, group_value);
+                        dataItem = me.data[area_id];
                     }
+                }
+                mapArea.areaDataXref.push(area_id);
+                dataItem.areasXref.push(mapAreaId);
+            }
 
-                    sorted_list.sort(function (a, b) {
-                        a = a.value;
-                        b = b.value;
-                        return sort_func(a, b);
-                    });
+            if (!mapArea.nohref) {
+                $area.bind('mouseover.mapster', me.mouseover)
+                            .bind('mouseout.mapster', me.mouseout)
+                            .bind('click.mapster', me.click)
+                            .bind('mousedown.mapster', me.mousedown);
+            }
+            // Create a key if none was assigned by the user
+
+            if (default_group) {
+                $area.attr('data-mapster-key', key);
+                mapArea.keys=[key];
+            }
+        }
+
+        // now that we have processed all the areas, set css for wrapper, scale map if needed
+
+        css = {
+            display: 'block',
+            position: 'relative',
+            padding: 0,
+            width: scale.width,
+            height: scale.height
+        };
+        if (opts.wrapCss) {
+            $.extend(css, opts.wrapCss);
+
+        }
+        // if we were rebinding with an existing wrapper, the image will aready be in it
+        if (img.parent()[0] !== me.wrapper[0]) {
+
+            img.before(me.wrapper);
+        }
+
+        wrap.css(css);
+
+        // move all generated images into the wrapper for easy removal later
+
+        for (i = 1; i < me.images.length; i++) {
+            wrap.append(me.images[i]);
+        }
+        // seems that some browsers want to show stuff while being added to the DOM
+        $(me.images.slice(1)).hide();
+
+        img.css(m.canvas_style);
+        me.images[1].style.cssText = me.image.style.cssText;
+
+        wrap.append(me.images[1])
+                    .append(base_canvas)
+                    .append(overlay_canvas)
+                    .append(img);
+
+
+
+        // images[0] is the original image with map, images[1] is the copy/background that is visible
+
+        u.setOpacity(me.image, 0);
+        u.setOpacity(me.images[1],1);
+
+        me.setAreaOptions(opts.areas);
+
+        if (opts.isSelectable && opts.onGetList) {
+            sorted_list = me.data.slice(0);
+            if (opts.sortList) {
+                if (opts.sortList === "desc") {
+                    sort_func = function (a, b) {
+                        return a === b ? 0 : (a > b ? -1 : 1);
+                    };
+                }
+                else {
+                    sort_func = function (a, b) {
+                        return a === b ? 0 : (a < b ? -1 : 1);
+                    };
                 }
 
-                me.options.boundList = opts.onGetList.call(me.image, sorted_list);
-            }
-            // TODO listenToList
-            //            if (opts.listenToList && opts.nitG) {
-            //                opts.nitG.bind('click.mapster', event_hooks[map_data.hooks_index].listclick_hook);
-            //            }
-
-            // populate areas from config options
-            me.redrawSelections();
-
-            // process queued commands
-            if (me.commands.length) {
-                $.each(me.commands, function (i, e) {
-                    m.impl[e.command].apply(e.that, e.args);
+                sorted_list.sort(function (a, b) {
+                    a = a.value;
+                    b = b.value;
+                    return sort_func(a, b);
                 });
-                me.commands = [];
             }
-            if (opts.onConfigured && typeof opts.onConfigured === 'function') {
-                opts.onConfigured.call(img, true);
-            }
-        });
+
+            me.options.boundList = opts.onGetList.call(me.image, sorted_list);
+        }
+        // TODO listenToList
+        //            if (opts.listenToList && opts.nitG) {
+        //                opts.nitG.bind('click.mapster', event_hooks[map_data.hooks_index].listclick_hook);
+        //            }
+
+        // populate areas from config options
+        me.redrawSelections();
+
+        // process queued commands
+        if (me.commands.length) {
+            $.each(me.commands, function (i, e) {
+                m.impl[e.command].apply(e.that, e.args);
+            });
+            me.commands = [];
+        }
+        if (opts.onConfigured && typeof opts.onConfigured === 'function') {
+            opts.onConfigured.call(img, true);
+        }
     };
     p.clearEvents = function () {
         $(this.map).find('area')
@@ -1959,10 +1960,10 @@ A jQuery plugin to enhance image maps.
         return result;
     };
     // return all coordinates for all areas
-    p.coords = function (percent, offset) {
+    p.coords = function(offset) {
         var coords = [];
         $.each(this.areas(), function (i, el) {
-            coords = coords.concat(el.coords(percent, offset));
+            coords = coords.concat(el.coords(offset));
         });
         return coords;
     };
@@ -2115,8 +2116,10 @@ A jQuery plugin to enhance image maps.
 
     };
 
-    m.MapArea.prototype.coords = function () {
-        return this.originalCoords;
+    m.MapArea.prototype.coords = function (offset) {
+        return $.map(this.originalCoords,function(e) {
+            return offset ? e : e+offset;
+        });
     };
     // get effective options for a specific area - can be result of more than one key
     m.MapArea.prototype.effectiveRenderOptions = function(mode,keys) {
@@ -2136,13 +2139,42 @@ A jQuery plugin to enhance image maps.
 
 } (jQuery));
 /* areacorners.js
-   functions shared by scale & tooltip
+   determine the best place to put a box of dimensions (width,height) given a circle, rect or poly
 */
 
 (function ($) {
-    $.mapster.utils.areaCorners = function (coords, width, height) {
-        var minX, minY, maxX, maxY, bestMinX, bestMaxX, bestMinY, bestMaxY, curX, curY, nest, j;
+    var u=$.mapster.utils;
+    u.areaCorners = function (areaEls, width, height) {
+        var found, minX, minY, maxX, maxY, bestMinX, bestMaxX, bestMinY, bestMaxY, curX, curY, nest, j,
+           iCoords,radius,angle,area,
+           coords=[];
 
+        // map the coordinates of any type of shape to a poly and use the logic. simpler than using three different
+        // calculation methods. Circles use a 20 degree increment for this estimation.
+        
+        for (j=0;j<areaEls.length;j++) {
+            area=areaEls[j];
+            iCoords = u.split(area.coords,parseInt);
+            switch(area.shape) {
+                case 'circle':
+                    curX=iCoords[0];
+                    curY=iCoords[1];
+                    radius=iCoords[2];
+                    coords=[];
+                    for (j=0;j<360;j+=20) {
+                         angle=j*Math.PI/180;
+                         coords.push(curX+radius*Math.cos(angle),curY+radius*Math.sin(angle));
+                    }
+                    break;
+                  case 'rect':
+                      coords.push(iCoords[0],iCoords[1],iCoords[2],iCoords[1],iCoords[2],iCoords[3],iCoords[0],iCoords[3]);
+                      break;
+                  default:
+                      coords=coords.concat(iCoords);
+                      break;
+            }
+        }
+        
         minX = minY = bestMinX = bestMinY = 999999;
         maxX = maxY = bestMaxX = bestMaxY = -1;
 
@@ -2169,18 +2201,23 @@ A jQuery plugin to enhance image maps.
         }
         // try to figure out the best place for the tooltip
         if (width && height) {
+            found=false;
             $.each([[bestMaxX - width, minY - height], [bestMinX, minY - height],
                              [minX - width, bestMaxY - height], [minX - width, bestMinY],
                              [bestMaxY - height, maxX], [bestMinY, maxX],
                              [bestMaxX - width, maxY], [bestMinX, maxY]
                       ],function (i, e) {
-                          if (e[0] > 0 && e[1] > 0) {
+                          if (!found && (e[0] > 0 && e[1] > 0)) {
                               nest = e;
+                              found=true;
                               return false;
-                          }
-                      });
+                  }
+             });
+             // default to lower-right corner if nothing fit inside the boundaries of the image
+             if (!found) {
+                 nest=[maxX,maxY];
+             }
         }
-
         return { tl: [minX, minY],
             br: [maxX, maxY],
             tt: nest
@@ -2219,33 +2256,17 @@ A jQuery plugin to enhance image maps.
         };
     };
     // Scale a set of AREAs, return old data as an array of objects
-    m.utils.scaleMap = function (image, scale, callback) {
-        var imgCopy, realH, realW, width, height, img = $(image),
-                me = this;
-        if (!img.length) { return; }
-
+    m.utils.scaleMap = function (image, imageRaw, scale) {
+        var  realH, realW, width, height, 
+            img = $(image),
+            imgRaw = $(imageRaw);
+                
         width = img.width();
         height = img.height();
+        realW= imgRaw.width();
+        realH = imgRaw.height();
 
-        function getSize() {
-            if (!realH) {
-                realH = this.height;
-                realW = this.width;    
-            }
-            callback(me.getScaleInfo(realW, realH, width, height));
-        }
-        if (scale) {
-            imgCopy = new Image();
-            imgCopy.onload = getSize;
-            imgCopy.src = image.src;
-            if (imgCopy.width && imgCopy.height) {
-                getSize.call(imgCopy);
-            }
-        } else {
-            realH = height;
-            realW = width;
-            getSize();
-        }
+        return this.getScaleInfo(realW, realH, width, height);
     };
     // options: duration = animation time (zero = no animation)
     // force: supercede any existing animation
@@ -2532,7 +2553,7 @@ A jQuery plugin to enhance image maps.
     };
     // Show tooltip adjacent to DOM element "area"
     m.AreaData.prototype.showTooltip = function () {
-        var tooltip, left, top, tooltipCss, corners, fromCoords, container,
+        var tooltip, left, top, tooltipCss, corners, areaSrc, container,
                         opts = this.effectiveOptions(),
                         md = this.owner,
                         baseOpts = md.options,
@@ -2554,15 +2575,6 @@ A jQuery plugin to enhance image maps.
 
         tooltip = container.html(opts.toolTip).hide();
 
-        if (this.area) {
-            fromCoords = u.split(this.area.coords, ',');
-        } else {
-            fromCoords = [];
-            $.each(this.areas(), function (i,e) {
-                fromCoords = fromCoords.concat(e.coords());
-            });
-        }
-
         md.clearTooltip();
 
         $(md.image).after(tooltip);
@@ -2571,10 +2583,16 @@ A jQuery plugin to enhance image maps.
 
         u.setOpacity(tooltip[0], 0);
         tooltip.show();
+        areaSrc = this.area ? 
+            [this.area] :
+            $.map(this.areas(),
+                function(e) {
+                    return e.area;
+                });
+        corners = u.areaCorners(areaSrc,
+                                tooltip.outerWidth(true),
+                                tooltip.outerHeight(true));
 
-        corners = u.areaCorners(fromCoords,
-                        tooltip.outerWidth(true),
-                        tooltip.outerHeight(true));
         // Try to upper-left align it first, if that doesn't work, change the parameters
 
         left = corners.tt[0];
