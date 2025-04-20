@@ -7,13 +7,18 @@
 <script type="text/javascript">
 $(document).ready(function() {
 
+	function state_change(data) {
+		//alert(data.state+":"+data.selected);
+	}
 	$('img').mapster({
+		onStateChange: state_change,
 		fillColor: '0a7a0a',
 		fillOpacity: 0.7,
 		mapKey: "group",
 		render_select: {
 			fillColor: 'adadad',
 			fillOpacity: 0.5
+
 		},
 		areas: [
 			{
@@ -27,13 +32,14 @@ $(document).ready(function() {
 			},
 			{
 				key: 'outer-circle',
-				includeKeys: 'inner-circle,outer-circle-perimeter'
+				includeKeys: 'outer-circle-perimeter,inner-circle-perimeter'
 			},
 			{
 				key: 'inner-circle',
 				stroke: true,
+				strokeColor: 'adadad',
 				strokeWidth:3,
-				fill: false
+				fill: true
 
 			},
 			{
@@ -41,6 +47,13 @@ $(document).ready(function() {
 				stroke: true,
 				strokeWidth:3,
 				fill: false
+
+			},
+			{
+			    key: 'inner-circle-perimeter',
+			    stroke: true,
+			    strokeWidth: 3,
+			    fill: false
 
 			}
 
@@ -55,7 +68,12 @@ $(document).ready(function() {
 </head>
 <body bgcolor="#FFFFFF" leftmargin="0" topmargin="0" marginwidth="0" marginheight="0">
 
-
+<h2>Shapes Demo</h2>
+<p><ul><li>The outer circle is selected independently from the inner circle.</li>
+<li>The rightmost rectangle is selected with the center circle (and has independent rendering options), but does not itself respond to mouse events.</li>
+</ul>
+</p>
+<p><a href="/imagemapster">Return to ImageMapster home</a></p>
 <img src="images/shapes.jpg" width="512" height="176" border="0" alt="" usemap="#shapes_Map">
 <map name="shapes_Map">
 <!-- ImageReady Slices (shapes.jpg) -->
@@ -66,8 +84,10 @@ $(document).ready(function() {
 href="#">
 <!-- End ImageReady Slices -->
 
+<area shape="circle" group="inner-circle" coords="101,81,36" href="#">
+
 <!-- concentric circles for stroke highlighting -->
-<area shape="circle" group="inner-circle" coords="101,81,36" nohref>
+<area shape="circle" group="inner-circle-perimeter" coords="101,81,36" nohref>
 <area shape="circle" group="outer-circle-perimeter" coords="100,81,59" nohref>
 <!-- End circles -->
 
