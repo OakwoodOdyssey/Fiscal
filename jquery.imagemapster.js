@@ -1,4 +1,11 @@
-/* ImageMapster 1.1.3 beta 2
+/* ImageMapster 1.1.3 beta 3
+
+TODO:
+
+staticIsSelected: true/false
+new web site - add docs to a database
+AgentWorm's problem
+
 Copyright 2011 James Treworgy
 http://www.outsharked.com/imagemapster
 https://github.com/jamietre/ImageMapster
@@ -7,6 +14,8 @@ A jQuery plugin to enhance image maps.
 
 version 1.1.3
 
+-- Bug fix - area id 0 on VML rendereding deselection causes all selections to disappear (introduced in beta 2)
+-- Changed "get" to return true "selected" state and not "isSelected()" which includes staticState items in selected.
 -- Bug fix - stroke sometimes rendered improperly when using render-specific options
 -- change onClick handler to BEFORE action, permit canceling of action by returning false
 -- refactor into mostly OO design - functional design was getting unwieldy.
@@ -247,7 +256,6 @@ Based on code originally written by David Lynch
                     endOp = endOp || 1;
 
                     op = (op + (endOp / 10) > endOp - 0.01) ? endOp : op + (endOp / 10);
-                    //alert(op < endOp);
 
                     setOpacity(obj, op);
                     if (op < endOp) {
@@ -500,21 +508,24 @@ Based on code originally written by David Lynch
             me.set(null, key, true);
         };
 
+        // Returns a comma-separated list of user-selected areas. "staticState" areas are not considered selected for the purposes of this method.
         me.get = function (key) {
             var map_data, result;
             this.each(function () {
                 map_data = get_map_data(this);
                 if (!map_data) {
-                    return true; // continue
+                    return true; // continue -- no data associated with this image
                 }
+                
                 if (key) {
-                    result = map_data.getDataForKey(key).isSelected();
+                    // getting data for specific key --- return true or false
+                    result = map_data.getDataForKey(key).selected;
                     return false; // break
                 }
-
+                // getting all selected keys - return comma-separated string
                 result = '';
                 u.each(map_data.data, function () {
-                    if (this.isSelected()) {
+                    if (this.selected) {
                         result += (result ? ',' : '') + this.key;
                     }
                 });
@@ -654,6 +665,7 @@ Based on code originally written by David Lynch
             graphics.init(this);
         };
         // rebind based on new area options. This copies info from array "areas" into the data[area_id].area_options property.
+        // it returns a list of all selected areas.
         p.setAreaOptions = function (area_list) {
             var i, area_options, ar,
                 selected_list = [],
@@ -774,6 +786,7 @@ Based on code originally written by David Lynch
                         return sort_func(a, b);
                     });
                 }
+
                 this.options.boundList = opts.onGetList.call(this.image, sorted_list);
             }
 
@@ -867,6 +880,7 @@ Based on code originally written by David Lynch
             this._effectiveOptions = null;
         };
         p = AreaData.prototype;
+        // Return the effective selected state of an area, incorporating staticState
         p.isSelected = function () {
             var o = this.effectiveOptions();
             return u.isBool(this.selected) ? this.selected :
@@ -1344,8 +1358,9 @@ Based on code originally written by David Lynch
         };
 
 
-        me.init = function () {
+        me.init = function (useCanvas) {
             var style, shapes;
+
 
             has_canvas = $('<canvas></canvas>')[0].getContext ? true : false;
 
@@ -1354,6 +1369,10 @@ Based on code originally written by David Lynch
                     return this;
                 };
                 return;
+            }
+            // for testing/debugging, use of canvas can be forced by initializing manually with "true" or "false"            
+            if ($.mapster.utils.isBool(useCanvas)) {
+                has_canvas= useCanvas;
             }
             if ($.browser.msie && !has_canvas && !ie_config_complete) {
                 document.namespaces.add("v", "urn:schemas-microsoft-com:vml");
@@ -1366,7 +1385,7 @@ Based on code originally written by David Lynch
                 ie_config_complete = true;
             }
 
-            $(window).unload($.mapster.unload);
+            //$(window).unload($.mapster.unload);
             // create graphics functions for canvas and vml browsers. usage: 
             // 1) init with map_data, 2) call begin with canvas to be used (these are separate b/c may not require canvas to be specified
             // 3) call add_shape_to for each shape or mask, 4) call render() to finish
@@ -1553,7 +1572,6 @@ Based on code originally written by David Lynch
                                     + 'px;width:' + (coords[2] * 2) + 'px;height:' + (coords[2] * 2) + 'px;">' + t_fill + '</v:oval>';
                                 break;
                         }
-                        //alert(template);
                         e = $(template);
                         $(canvas).append(e);
 
@@ -1601,7 +1619,7 @@ Based on code originally written by David Lynch
                         $(map_data.overlay_canvas).children().remove();
                     };
                     me.clear_selections = function (area_id) {
-                        if (area_id) {
+                        if (area_id>=0) {
                             $(map_data.base_canvas).find('[name="static_' + area_id.toString() + '"]').remove();
                         }
                         else {
@@ -1649,13 +1667,13 @@ Based on code originally written by David Lynch
 
     // make sure closures are cleaned up
     $.mapster.unload = function () {
-        $('*').unbind();
-        $.mapster.impl.unload();
-        $.mapster.utils.fader = null;
-        $.mapster.utils = null;
-        $.mapster.impl = null;
-        $.fn.mapster = null;
-        $.mapster = null;
+        //this.impl.unload();
+        //$.mapster.utils.fader = null;
+        //$.mapster.utils = null;
+        //$.mapster.impl = null;
+        //$.fn.mapster = null;
+        //$.mapster = null;
+        //$('*').unbind();
     };
     // A plugin selector to return nodes where an attribute matches any item from a comma-separated list. The list should not be quoted.
     // Will be more efficient (and easier) than selecting each one individually
