@@ -1,4 +1,4 @@
-/* ImageMapster 1.2 beta 1
+/* ImageMapster 1.2 beta 2
 
 Copyright 2011 James Treworgy
 http://www.outsharked.com/imagemapster
@@ -7,6 +7,7 @@ https://github.com/jamietre/ImageMapster
 A jQuery plugin to enhance image maps.
 
 version 1.2 (prerelease)
+-- Fixed "onMouseover" option, added tests for onMouseover/onMouseout.
 -- many performance improvements, tests, refactoring some old inefficient code. Improved memory usage.
 -- fix css flickering when debinding/rebinding
 -- add "scaleMap" option to automatically resize image maps when a bound image is resized dynamically.
@@ -405,6 +406,7 @@ See complete changelog at github
         $.mapster.utils.mergeObjects({
             source: [$.mapster.defaults, {
                 toolTip: '',
+                includeKeys: '',
                 isMask: false
             }],
             deep: "render_highlight, render_select",
@@ -592,8 +594,8 @@ See complete changelog at github
             this._tooltip_events = [];
             this.scaleInfo = null;
             this.mouseover = function (e) {
-                var opts, ar = me.getDataForArea(this);
-                opts = ar.effectiveOptions();
+                var ar = me.getDataForArea(this),
+                    opts = ar.effectiveOptions();
 
                 if (!u.isBool(opts.staticState)) {
                     ar.highlight();
@@ -602,9 +604,10 @@ See complete changelog at github
                 if (me.options.showToolTip && opts.toolTip && me.activeToolTipID !== ar.areaId) {
                     ar.showTooltip(this);
                 }
-                if (u.isFunction(opts.onMouseover)) {
-                    opts.onMouseover.call(this, e,
+                if (u.isFunction(me.options.onMouseover)) {
+                    me.options.onMouseover.call(this,
                     {
+                        e: e,
                         options: opts,
                         key: ar.key,
                         selected: ar.isSelected()
@@ -613,19 +616,23 @@ See complete changelog at github
             };
             this.mouseout = function (e) {
                 var key, data,
+                    ar = me.getDataForArea(this),
                     opts = me.options;
+
                 if (opts.toolTipClose && u.arrayIndexOf(opts.toolTipClose, 'area-mouseout') >= 0) {
                     me.clearTooltip();
                 }
-                data = me.highlightId ? me.data[me.highlightId] : null;
-                key = data ? data.key : '';
+                //data = me.highlightId ? me.data[me.highlightId] : null;
+
+                //key = data ? data.key : '';
                 me.ensureNoHighlight();
                 if (u.isFunction(opts.onMouseout)) {
                     opts.onMouseout.call(this,
                     {
                         e: e,
+                        options: opts,
                         key: key,
-                        selected: data ? data.isSelected() : null
+                        selected: ar.isSelected()
                     });
                 }
             };
@@ -926,7 +933,9 @@ See complete changelog at github
                 $(this.wrapper).before(this.image).remove();
             }
             this.image = null;
-            this.alt_images = null;
+            u.each(this.alt_images, function () {
+                this = null;
+            });
             this.clearTooltip();
         };
         MapData.prototype.bindTooltipClose = function (option, event, obj) {
@@ -1377,9 +1386,10 @@ See complete changelog at github
             });
         }
 
-        // refresh options.
+        // refresh options and update selection information.
         me.rebind = function (options) {
             var map_data, selected_list;
+            if (!options) { return; }
             this.filter('img').each(function () {
                 map_data = get_map_data(this);
                 if (map_data) {
@@ -1388,6 +1398,7 @@ See complete changelog at github
                     }
 
                     merge_options(map_data, options);
+
                     // this will only update new areas that may have been passed
                     selected_list = map_data.setAreaOptions(options.areas || {});
                     map_data.setAreasSelected(selected_list);
@@ -1598,9 +1609,6 @@ See complete changelog at github
 
                     u.each(areaData.areas, function () {
                         opts.isMask = areaOpts.isMask || (this.nohref && map_data.options.noHrefIsMask);
-                        if (this.nohref) {
-                            //debugger;
-                        }
                         me.addShape(this, opts);
                     });
 
@@ -1703,7 +1711,6 @@ See complete changelog at github
                         if (masks.length) {
                             u.each(masks, function () {
                                 context.beginPath();
-                                //debugger;
                                 render_shape(this.mapArea);
                                 context.closePath();
                                 context.fill();
